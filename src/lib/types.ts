@@ -64,6 +64,7 @@ export type MailAttachmentView = {
   storageKey?: string | null;
   url?: string | null;
   isInline: boolean;
+  contentId?: string | null;
 };
 
 export type MailMessageView = {

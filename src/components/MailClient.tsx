@@ -5,7 +5,7 @@ import { Icon, type IconName } from '@/components/Icon';
 import { Logo } from '@/components/Logo';
 import { AdminPanel } from '@/components/AdminPanel';
 import { ProfileDialog } from '@/components/ProfileDialog';
-import type { Me, Mailbox, ThreadSummary, ThreadDetail, Counts, Staff, Attachment } from '@/lib/types';
+import type { Me, Mailbox, ThreadSummary, ThreadDetail, Counts, Staff, Attachment, MailAttachmentView } from '@/lib/types';
 import { api, formatWhen, formatBytes, initialsOf } from '@/lib/client';
 import { useLive } from '@/lib/live';
 import { SwipeRow } from '@/components/SwipeRow';
@@ -1001,7 +1001,7 @@ function MessageCard({ message }: { message: ThreadDetail['messages'][number] })
       ) : null}
 
       {message.html && showOriginal ? (
-        <OriginalMessage html={message.html} />
+        <OriginalMessage html={message.html} attachments={message.attachments} />
       ) : (
         <div className="mt-3 whitespace-pre-line text-sm leading-relaxed text-ink-soft">
           {message.text || '(no text content)'}
@@ -1057,16 +1057,27 @@ function MessageCard({ message }: { message: ThreadDetail['messages'][number] })
  * is same-origin only so its height can be measured here, and links open in a
  * new tab rather than inside the frame.
  */
-function OriginalMessage({ html }: { html: string }) {
+function OriginalMessage({ html, attachments }: { html: string; attachments: MailAttachmentView[] }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(160);
+
+  // Logos and pictures sent inside the mail point at its attachments by
+  // content id; swap in where those attachments are kept.
+  const byCid = new Map(
+    attachments
+      .filter((a) => a.contentId && (a.storageKey || a.url))
+      .map((a) => [a.contentId!.toLowerCase(), a.storageKey ? `/api/attachments/${a.id}` : (a.url as string)]),
+  );
+  const body = byCid.size
+    ? html.replace(/cid:([^"'\s)>]+)/gi, (whole, id: string) => byCid.get(id.toLowerCase()) ?? whole)
+    : html;
 
   const doc =
     '<!doctype html><html><head><meta charset="utf-8"><base target="_blank">' +
     '<style>html,body{margin:0;padding:0}body{font-family:Arial,Helvetica,sans-serif;font-size:14px;' +
     'line-height:1.5;color:#1f2937;overflow-wrap:anywhere}img{max-width:100%;height:auto}' +
     'table{max-width:100%}pre{white-space:pre-wrap}</style></head><body>' +
-    html +
+    body +
     '</body></html>';
 
   function measure() {
