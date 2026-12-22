@@ -43,3 +43,10 @@ container picks it up.
 
 `server-setup.sh` (owner, sudo) creates the folders and installs the systemd units in `systemd/`.
 The timers do nothing until `/srv/projects/sak-mail/.deploy/enabled` exists.
+
+## Moving off Railway
+
+`sync-from-railway.sh`, run from the laptop with the Railway CLI logged in, copies the Railway
+database over the server's (backing the server up first and checking every table's row count). Run
+it right before the DNS switch. Once `email.sirapollokaggwaschools.co.ug` is no longer answered by
+Railway it refuses to run, so it can never overwrite the live mail with Railway's stale copy.
