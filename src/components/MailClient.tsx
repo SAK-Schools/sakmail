@@ -11,6 +11,9 @@ import { useLive } from '@/lib/live';
 import { SwipeRow } from '@/components/SwipeRow';
 import { printDocument, sheetHead, escapeHtml } from '@/lib/print';
 
+/** Conversations per page in the list. */
+const PAGE_SIZE = 50;
+
 const VIEWS: { key: string; label: string; icon: IconName; noCount?: boolean }[] = [
   { key: 'inbox', label: 'Inbox', icon: 'inbox' },
   // Sent always shows, never counts: it is a record of what has gone out, not a
@@ -36,6 +39,18 @@ export function MailClient({ me }: { me: Me }) {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [openId, setOpenId] = useState<string | null>(null);
+  // Reading room on a computer: the folder list folds away while a conversation is
+  // open, and "Wider" hides the conversation list too. Remembered on this device.
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    setWide(localStorage.getItem('sakmail.wide') === '1');
+  }, []);
+  function toggleWide() {
+    setWide((w) => {
+      localStorage.setItem('sakmail.wide', w ? '0' : '1');
+      return !w;
+    });
+  }
 
   // Long press opens selection, the way a phone mail app does. Empty means off.
   const [selected, setSelected] = useState<string[]>([]);
@@ -78,13 +93,25 @@ export function MailClient({ me }: { me: Me }) {
     return p.toString();
   }, [mailboxId, debounced, view]);
 
+  // A page belongs to the folder and search it was turned in: changing either
+  // starts again at the first page, without a second fetch for the old one.
+  const [paging, setPaging] = useState({ query: '', page: 0 });
+  const page = paging.query === query ? paging.page : 0;
+  const setPage = useCallback((n: number) => setPaging({ query, page: Math.max(0, n) }), [query]);
+  const listQuery = `${query}&take=${PAGE_SIZE}&skip=${page * PAGE_SIZE}`;
+
   const loadThreads = useCallback(async () => {
     setLoading(true);
-    const data = await api<{ items: ThreadSummary[]; total: number }>(`/api/threads?${query}`);
+    const data = await api<{ items: ThreadSummary[]; total: number }>(`/api/threads?${listQuery}`);
+    // Deleting the last conversations on a page leaves it empty: show the one before.
+    if (data && data.items.length === 0 && page > 0 && data.total > 0) {
+      setPage(Math.ceil(data.total / PAGE_SIZE) - 1);
+      return;
+    }
     setThreads(data?.items ?? []);
     setTotal(data?.total ?? 0);
     setLoading(false);
-  }, [query]);
+  }, [listQuery, page, setPage]);
 
   useEffect(() => {
     void loadThreads();
@@ -132,7 +159,7 @@ export function MailClient({ me }: { me: Me }) {
    */
   const refreshQuietly = useCallback(async () => {
     const [data, c] = await Promise.all([
-      api<{ items: ThreadSummary[]; total: number }>(`/api/threads?${query}`),
+      api<{ items: ThreadSummary[]; total: number }>(`/api/threads?${listQuery}`),
       api<Counts>('/api/counts'),
     ]);
     if (data) {
@@ -140,7 +167,7 @@ export function MailClient({ me }: { me: Me }) {
       setTotal(data.total);
     }
     if (c) setCounts(c);
-  }, [query]);
+  }, [listQuery]);
 
   useLive(refreshQuietly);
 
@@ -170,7 +197,7 @@ export function MailClient({ me }: { me: Me }) {
           type="button"
           onClick={() => setNavOpen((v) => !v)}
           aria-label="Folders"
-          className="rounded-lg p-2 text-ink-soft hover:bg-paper-dark lg:hidden"
+          className={['rounded-lg p-2 text-ink-soft hover:bg-paper-dark', openId ? '' : 'lg:hidden'].join(' ')}
         >
           <Icon name="menu" />
         </button>
@@ -237,7 +264,8 @@ export function MailClient({ me }: { me: Me }) {
           className={[
             'w-60 shrink-0 overflow-y-auto border-r border-line bg-paper p-3',
             navOpen ? 'absolute inset-y-14 left-0 z-30 shadow-lg' : 'hidden',
-            'lg:static lg:block lg:shadow-none',
+            // Folded away on a computer while a conversation is open, to give it room.
+            openId ? '' : 'lg:static lg:block lg:shadow-none',
           ].join(' ')}
         >
           <button
@@ -332,7 +360,11 @@ export function MailClient({ me }: { me: Me }) {
         <section
           className={[
             'flex min-w-0 flex-col border-r border-line bg-paper',
-            openId ? 'hidden md:flex md:w-80 lg:w-96' : 'flex-1 md:w-80 md:flex-none lg:w-96',
+            openId
+              ? wide
+                ? 'hidden'
+                : 'hidden md:flex md:w-72 xl:w-80'
+              : 'flex-1 md:w-80 md:flex-none lg:w-96',
           ].join(' ')}
         >
           {selected.length ? (
@@ -412,6 +444,34 @@ export function MailClient({ me }: { me: Me }) {
               />
             </div>
           </div>
+
+          {total > 0 ? (
+            <div className="flex items-center justify-end gap-1 border-b border-line px-2 py-1 text-xs text-ink-muted">
+              <span className="mr-1 tabular-nums">
+                {page * PAGE_SIZE + 1}&ndash;{Math.min((page + 1) * PAGE_SIZE, total)} of {total}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPage(page - 1)}
+                disabled={page === 0 || loading}
+                aria-label="Newer conversations"
+                title="Newer"
+                className="rounded-lg p-1.5 hover:bg-paper-dark disabled:opacity-30"
+              >
+                <Icon name="chevron-left" size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setPage(page + 1)}
+                disabled={(page + 1) * PAGE_SIZE >= total || loading}
+                aria-label="Older conversations"
+                title="Older"
+                className="rounded-lg p-1.5 hover:bg-paper-dark disabled:opacity-30"
+              >
+                <Icon name="chevron-right" size={16} />
+              </button>
+            </div>
+          ) : null}
 
           <div className="min-h-0 flex-1 overflow-y-auto">
             {loading ? (
@@ -516,11 +576,6 @@ export function MailClient({ me }: { me: Me }) {
             )}
           </div>
 
-          {total > threads.length ? (
-            <p className="border-t border-line px-3 py-2 text-xs text-ink-muted">
-              Showing {threads.length} of {total}. Narrow it with search.
-            </p>
-          ) : null}
         </section>
 
         {/* Conversation */}
@@ -532,6 +587,8 @@ export function MailClient({ me }: { me: Me }) {
               staff={staff}
               onChanged={refresh}
               onClose={() => setOpenId(null)}
+              wide={wide}
+              onToggleWide={toggleWide}
             />
           ) : (
             <div className="flex w-full items-center justify-center p-8 text-center">
@@ -587,11 +644,15 @@ function ThreadView({
   staff,
   onChanged,
   onClose,
+  wide,
+  onToggleWide,
 }: {
   threadId: string;
   staff: Staff[];
   onChanged: () => void;
   onClose: () => void;
+  wide: boolean;
+  onToggleWide: () => void;
 }) {
   const [thread, setThread] = useState<ThreadDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -724,8 +785,9 @@ function ThreadView({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Back"
-            className="rounded-lg p-1.5 text-ink-soft hover:bg-paper-dark md:hidden"
+            aria-label="Back to the list"
+            title="Back to the list"
+            className="rounded-lg p-1.5 text-ink-soft hover:bg-paper-dark"
           >
             <Icon name="chevron-left" size={18} />
           </button>
@@ -739,6 +801,14 @@ function ThreadView({
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5">
+          <span className="hidden md:inline-flex">
+            <Tool
+              label={wide ? 'Show the conversation list' : 'Wider: hide the conversation list'}
+              icon={wide ? 'collapse' : 'expand'}
+              active={wide}
+              onClick={onToggleWide}
+            />
+          </span>
           <Tool
             label={thread.isStarred ? 'Remove star' : 'Star'}
             icon="star"
@@ -892,7 +962,8 @@ function ThreadView({
 }
 
 function MessageCard({ message }: { message: ThreadDetail['messages'][number] }) {
-  const [showOriginal, setShowOriginal] = useState(false);
+  // Mail opens the way the sender laid it out; plain text is one click away.
+  const [showOriginal, setShowOriginal] = useState(Boolean(message.html));
   const outbound = message.direction === 'OUTBOUND';
 
   return (
@@ -929,30 +1000,22 @@ function MessageCard({ message }: { message: ThreadDetail['messages'][number] })
         </p>
       ) : null}
 
-      <div className="mt-3 whitespace-pre-line text-sm leading-relaxed text-ink-soft">
-        {message.text || '(no text content)'}
-      </div>
+      {message.html && showOriginal ? (
+        <OriginalMessage html={message.html} />
+      ) : (
+        <div className="mt-3 whitespace-pre-line text-sm leading-relaxed text-ink-soft">
+          {message.text || '(no text content)'}
+        </div>
+      )}
 
       {message.html ? (
-        <div className="mt-3">
-          <button
-            type="button"
-            onClick={() => setShowOriginal((v) => !v)}
-            className="text-xs font-semibold text-crimson-700 hover:underline"
-          >
-            {showOriginal ? 'Hide original formatting' : 'Show original formatting'}
-          </button>
-          {showOriginal ? (
-            // Sender HTML is untrusted, so it renders in a sandboxed frame with
-            // scripts disabled rather than into this page.
-            <iframe
-              title="Original message"
-              sandbox=""
-              srcDoc={message.html}
-              className="mt-2 h-80 w-full rounded-lg border border-line bg-paper"
-            />
-          ) : null}
-        </div>
+        <button
+          type="button"
+          onClick={() => setShowOriginal((v) => !v)}
+          className="mt-2 text-xs font-semibold text-crimson-700 hover:underline"
+        >
+          {showOriginal ? 'Show plain text' : 'Show original formatting'}
+        </button>
       ) : null}
 
       {message.attachments.filter((a) => !a.isInline).length ? (
@@ -984,6 +1047,52 @@ function MessageCard({ message }: { message: ThreadDetail['messages'][number] })
         </div>
       ) : null}
     </article>
+  );
+}
+
+/**
+ * The sender's HTML, as they laid it out, in a frame as tall as its content.
+ *
+ * The HTML is untrusted, so the frame never runs scripts (no allow-scripts). It
+ * is same-origin only so its height can be measured here, and links open in a
+ * new tab rather than inside the frame.
+ */
+function OriginalMessage({ html }: { html: string }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [height, setHeight] = useState(160);
+
+  const doc =
+    '<!doctype html><html><head><meta charset="utf-8"><base target="_blank">' +
+    '<style>html,body{margin:0;padding:0}body{font-family:Arial,Helvetica,sans-serif;font-size:14px;' +
+    'line-height:1.5;color:#1f2937;overflow-wrap:anywhere}img{max-width:100%;height:auto}' +
+    'table{max-width:100%}pre{white-space:pre-wrap}</style></head><body>' +
+    html +
+    '</body></html>';
+
+  function measure() {
+    const d = frame.current?.contentDocument;
+    if (!d?.documentElement) return;
+    setHeight(Math.max(60, d.documentElement.scrollHeight));
+  }
+
+  function onLoad() {
+    measure();
+    const d = frame.current?.contentDocument;
+    // Pictures arrive after the text; grow with them.
+    if (d?.body && 'ResizeObserver' in window) new ResizeObserver(measure).observe(d.body);
+    d?.querySelectorAll('img').forEach((img) => img.addEventListener('load', measure));
+  }
+
+  return (
+    <iframe
+      ref={frame}
+      title="Message"
+      sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+      srcDoc={doc}
+      onLoad={onLoad}
+      style={{ height }}
+      className="mt-3 w-full rounded-lg border-0 bg-white"
+    />
   );
 }
 

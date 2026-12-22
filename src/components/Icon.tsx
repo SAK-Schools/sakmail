@@ -8,7 +8,8 @@ export type IconName =
   | 'inbox' | 'send' | 'star' | 'archive' | 'shield' | 'trash'
   | 'search' | 'close' | 'menu' | 'plus' | 'edit' | 'reply'
   | 'paperclip' | 'link' | 'refresh' | 'settings' | 'users'
-  | 'logout' | 'chevron-down' | 'chevron-left' | 'check' | 'mail' | 'at';
+  | 'logout' | 'chevron-down' | 'chevron-left' | 'chevron-right' | 'check' | 'mail' | 'at'
+  | 'expand' | 'collapse';
 
 const paths: Record<IconName, React.ReactNode> = {
   inbox: <path d="M3 13h5l1.5 3h5L16 13h5M3 13l2.6-7.4A2 2 0 0 1 7.5 4h9a2 2 0 0 1 1.9 1.6L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
@@ -31,6 +32,9 @@ const paths: Record<IconName, React.ReactNode> = {
   logout: <path d="M10 5H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4M16 16l4-4-4-4M20 12H10" />,
   'chevron-down': <path d="m6 9 6 6 6-6" />,
   'chevron-left': <path d="m15 6-6 6 6 6" />,
+  'chevron-right': <path d="m9 6 6 6-6 6" />,
+  expand: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
+  collapse: <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />,
   check: <path d="m4 12 5 5L20 6" />,
   mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></>,
   at: <><circle cx="12" cy="12" r="3.6" /><path d="M15.6 8.4v4.7a2.6 2.6 0 0 0 5.2 0V12a8.8 8.8 0 1 0-3.5 7" /></>,
