@@ -667,7 +667,17 @@ function ThreadView({
   const [replyAll, setReplyAll] = useState(false);
   const [forwarding, setForwarding] = useState(false);
   const [error, setError] = useState('');
-  const bottom = useRef<HTMLDivElement>(null);
+  const paneRef = useRef<HTMLDivElement>(null);
+  const newestRef = useRef<HTMLDivElement>(null);
+  const replyRef = useRef<HTMLTextAreaElement>(null);
+  // The reply box stays folded until asked for, so the mail gets the screen.
+  const [replying, setReplying] = useState(false);
+
+  function startReply(all: boolean) {
+    setReplyAll(all);
+    setReplying(true);
+    setTimeout(() => replyRef.current?.focus(), 0);
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -678,6 +688,15 @@ function ThreadView({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Start at what is new rather than at the oldest message.
+  const shown = loading ? 0 : (thread?.messages.length ?? 0);
+  useEffect(() => {
+    const pane = paneRef.current;
+    const newest = newestRef.current;
+    if (!shown || !pane || !newest) return;
+    pane.scrollTop += newest.getBoundingClientRect().top - pane.getBoundingClientRect().top - 12;
+  }, [shown]);
 
   async function patch(data: Record<string, unknown>) {
     const updated = await api<{ isRead: boolean; isStarred: boolean; state: ThreadDetail['state'] }>(
@@ -724,9 +743,9 @@ function ThreadView({
       setBcc('');
       setShowCopies(false);
       setFiles([]);
+      setReplying(false);
       await load();
       onChanged();
-      bottom.current?.scrollIntoView({ behavior: 'smooth' });
     } else {
       // The reply is saved on the thread either way, so say what went wrong
       // rather than losing what was typed.
@@ -778,10 +797,12 @@ function ThreadView({
     return <div className="w-full p-6 text-sm text-ink-muted">Conversation not found.</div>;
   }
 
+  const firstOpen = firstOpenIndex(thread.messages);
+
   return (
-    <div className="flex w-full flex-col bg-paper">
-      <header className="flex flex-wrap items-start justify-between gap-2 border-b border-line p-3 sm:p-4">
-        <div className="flex min-w-0 items-start gap-2">
+    <div className="flex w-full min-w-0 flex-col bg-paper">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2 sm:px-4">
+        <div className="flex min-w-0 flex-1 items-start gap-2">
           <button
             type="button"
             onClick={onClose}
@@ -792,7 +813,14 @@ function ThreadView({
             <Icon name="chevron-left" size={18} />
           </button>
           <div className="min-w-0">
-            <h2 className="truncate text-base font-semibold text-ink">{thread.subject}</h2>
+            <h2 className="truncate text-base font-semibold text-ink">
+              {thread.subject}
+              {thread.state === 'SPAM' ? (
+                <span className="ml-2 rounded-full bg-crimson-50 px-2 py-0.5 text-[11px] font-semibold text-crimson-800">
+                  In spam
+                </span>
+              ) : null}
+            </h2>
             <p className="mt-0.5 truncate text-xs text-ink-muted">
               {thread.participantName ? `${thread.participantName}, ` : ''}
               {thread.participant} to {thread.mailbox.address}
@@ -801,6 +829,20 @@ function ThreadView({
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5">
+          <select
+            aria-label="Assigned to"
+            title="Who is handling this conversation"
+            value={thread.assignedTo?.id ?? ''}
+            onChange={(e) => assign(e.target.value)}
+            className="mr-1 max-w-[10rem] rounded-full border border-line bg-paper px-3 py-1.5 text-xs text-ink-soft focus:border-crimson-500 focus:outline-none"
+          >
+            <option value="">Not assigned</option>
+            {staff.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.firstName} {s.lastName}
+              </option>
+            ))}
+          </select>
           <span className="hidden md:inline-flex">
             <Tool
               label={wide ? 'Show the conversation list' : 'Wider: hide the conversation list'}
@@ -823,8 +865,8 @@ function ThreadView({
               onClose();
             }}
           />
-          <Tool label="Forward" icon="reply" onClick={() => setForwarding(true)} />
-          <Tool label="Print" icon="archive" onClick={print} />
+          <Tool label="Forward" icon="forward" onClick={() => setForwarding(true)} />
+          <Tool label="Print" icon="print" onClick={print} />
           {thread.state !== 'ARCHIVED' ? (
             <Tool label="Archive" icon="archive" onClick={() => patch({ state: 'ARCHIVED' })} />
           ) : (
@@ -839,35 +881,12 @@ function ThreadView({
         </div>
       </header>
 
-      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-paper-soft px-4 py-2">
-        <label htmlFor="assignee" className="text-xs font-medium text-ink-soft">
-          Assigned to
-        </label>
-        <select
-          id="assignee"
-          value={thread.assignedTo?.id ?? ''}
-          onChange={(e) => assign(e.target.value)}
-          className="rounded-full border border-line bg-paper px-3 py-1 text-xs focus:border-crimson-500 focus:outline-none"
-        >
-          <option value="">Nobody</option>
-          {staff.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.firstName} {s.lastName}
-            </option>
-          ))}
-        </select>
-        {thread.state === 'SPAM' ? (
-          <span className="rounded-full bg-crimson-50 px-2 py-0.5 text-[11px] font-semibold text-crimson-800">
-            In spam
-          </span>
-        ) : null}
-      </div>
-
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 sm:p-4">
-        {thread.messages.map((m) => (
-          <MessageCard key={m.id} message={m} />
+      <div ref={paneRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto bg-paper-soft p-2 sm:p-3">
+        {thread.messages.map((m, i) => (
+          <div key={m.id} ref={i === firstOpen ? newestRef : undefined}>
+            <MessageCard message={m} startOpen={i >= firstOpen} />
+          </div>
         ))}
-        <div ref={bottom} />
       </div>
 
       {forwarding ? (
@@ -881,15 +900,31 @@ function ThreadView({
         />
       ) : null}
 
-      <div className="border-t border-line p-3 sm:p-4">
+      <div className="border-t border-line px-3 py-2.5 sm:px-4">
         {thread.canSend === false ? (
           <p className="rounded-xl bg-paper-dark px-4 py-3 text-sm text-ink-soft">
             You can read {thread.mailbox.address} but not send from it. Ask an administrator for
             permission if you need to answer.
           </p>
+        ) : !replying ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => startReply(false)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-crimson-500 px-5 py-2 text-sm font-semibold text-white hover:bg-crimson-600"
+            >
+              <Icon name="reply" size={15} /> {reply.trim() ? 'Continue reply' : 'Reply'}
+            </button>
+            <button type="button" onClick={() => startReply(true)} className="inline-flex items-center gap-1.5 rounded-full border border-line px-4 py-2 text-sm font-medium text-ink-soft hover:border-crimson-300 hover:text-crimson-700">
+              Reply to all
+            </button>
+            <button type="button" onClick={() => setForwarding(true)} className="inline-flex items-center gap-1.5 rounded-full border border-line px-4 py-2 text-sm font-medium text-ink-soft hover:border-crimson-300 hover:text-crimson-700">
+              <Icon name="forward" size={15} /> Forward
+            </button>
+          </div>
         ) : (
           <>
-            <div className="mb-1.5 flex items-baseline justify-between gap-2">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
               <label htmlFor="reply" className="text-xs font-semibold text-ink-soft">
                 Reply as {thread.mailbox.address}
               </label>
@@ -909,6 +944,15 @@ function ThreadView({
                   className="text-xs font-semibold text-crimson-700 hover:underline"
                 >
                   {showCopies ? 'Hide Cc and Bcc' : 'Cc and Bcc'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReplying(false)}
+                  aria-label="Fold the reply box"
+                  title="Fold the reply box. What you typed is kept."
+                  className="rounded-lg p-1 text-ink-muted hover:bg-paper-dark hover:text-ink"
+                >
+                  <Icon name="chevron-down" size={16} />
                 </button>
               </span>
             </div>
@@ -933,15 +977,15 @@ function ThreadView({
             ) : null}
             <textarea
               id="reply"
-              rows={4}
+              ref={replyRef}
+              rows={5}
               value={reply}
               onChange={(e) => setReply(e.target.value)}
               placeholder={`Reply to ${thread.participantName || thread.participant}`}
               className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-crimson-500 focus:outline-none"
             />
-            <AttachmentPicker items={files} onChange={setFiles} disabled={sending} />
             {error ? <p className="mt-2 text-sm text-crimson-700">{error}</p> : null}
-            <div className="mt-3 flex items-center gap-2">
+            <div className="mt-2 flex flex-wrap items-start gap-2">
               <button
                 type="button"
                 onClick={send}
@@ -950,8 +994,11 @@ function ThreadView({
               >
                 <Icon name="send" size={15} /> {sending ? 'Sending' : 'Send reply'}
               </button>
+              <div className="-mt-1.5">
+                <AttachmentPicker items={files} onChange={setFiles} disabled={sending} />
+              </div>
               {thread.mailbox.signature ? (
-                <span className="text-xs text-ink-muted">Signature will be added.</span>
+                <span className="self-center text-xs text-ink-muted">Signature will be added.</span>
               ) : null}
             </div>
           </>
@@ -961,89 +1008,180 @@ function ThreadView({
   );
 }
 
-function MessageCard({ message }: { message: ThreadDetail['messages'][number] }) {
+/** What a mail says once its layout is stripped away: words, or a picture. */
+function hasContent(html: string): boolean {
+  if (/<img\b/i.test(html)) return true;
+  return (
+    html
+      .replace(/<!--[\s\S]*?-->|<(style|title|script)\b[\s\S]*?<\/\1>/gi, '')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;|&#160;|&zwnj;|\s/gi, '') !== ''
+  );
+}
+
+function fileKind(name: string): string {
+  const ext = name.includes('.') ? name.split('.').pop()! : '';
+  return ext && ext.length <= 4 ? ext.toUpperCase() : 'FILE';
+}
+
+/**
+ * Which messages start open: everything since the last reply, up to three. Older
+ * ones fold to a line each, so opening a conversation shows what is new.
+ */
+function firstOpenIndex(messages: { direction: string }[]): number {
+  const last = messages.length - 1;
+  let i = last;
+  while (i > 0 && i > last - 2 && messages[i].direction !== 'OUTBOUND' && messages[i - 1].direction !== 'OUTBOUND') {
+    i -= 1;
+  }
+  return i;
+}
+
+function MessageCard({ message, startOpen }: { message: ThreadDetail['messages'][number]; startOpen: boolean }) {
+  // A message that failed to send always shows, so nobody misses it.
+  const [open, setOpen] = useState(startOpen || Boolean(message.deliveryError));
+  const html = message.html && hasContent(message.html) ? message.html : null;
   // Mail opens the way the sender laid it out; plain text is one click away.
-  const [showOriginal, setShowOriginal] = useState(Boolean(message.html));
+  const [showOriginal, setShowOriginal] = useState(true);
   const outbound = message.direction === 'OUTBOUND';
+  const files = message.attachments.filter((a) => !a.isInline);
+  const name = message.fromName || message.fromEmail;
+  const text = message.text?.trim();
 
   return (
-    <article
-      className={[
-        'rounded-xl border p-3.5',
-        outbound ? 'border-crimson-200 bg-crimson-50/40' : 'border-line bg-paper-soft',
-      ].join(' ')}
-    >
-      <header className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-ink">
-            {message.fromName || message.fromEmail}
+    <article className="overflow-hidden rounded-xl border border-line bg-paper">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        title={open ? 'Fold this message' : 'Open this message'}
+        className={[
+          'flex w-full items-center gap-3 px-3 text-left hover:bg-paper-soft sm:px-4',
+          open ? 'py-3' : 'py-2',
+        ].join(' ')}
+      >
+        <span
+          aria-hidden
+          className={[
+            'flex shrink-0 items-center justify-center rounded-full font-semibold',
+            open ? 'h-9 w-9 text-xs' : 'h-7 w-7 text-[10px]',
+            outbound ? 'bg-crimson-500 text-white' : 'bg-paper-dark text-ink-soft',
+          ].join(' ')}
+        >
+          {initialsOf(message.fromName ?? '', message.fromEmail)}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2">
+            <span className="truncate text-sm font-semibold text-ink">{name}</span>
             {outbound ? (
-              <span className="ml-2 rounded bg-crimson-500 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+              <span className="shrink-0 rounded-full bg-crimson-50 px-2 py-0.5 text-[10px] font-semibold text-crimson-700">
                 Sent
               </span>
             ) : null}
-          </p>
-          <p className="truncate text-xs text-ink-muted">
-            {message.fromEmail} to {message.toEmails.join(', ')}
-            {message.ccEmails.length ? ` (cc ${message.ccEmails.join(', ')})` : ''}
-            {outbound && message.bccEmails?.length ? ` (bcc ${message.bccEmails.join(', ')})` : ''}
-          </p>
-        </div>
-        <time className="shrink-0 text-xs text-ink-muted" dateTime={message.createdAt}>
-          {new Date(message.createdAt).toLocaleString()}
-        </time>
-      </header>
-
-      {message.deliveryError ? (
-        <p className="mt-2 rounded-lg bg-crimson-100 px-3 py-2 text-xs text-crimson-900">
-          Not delivered: {message.deliveryError}. The text is kept here so nothing is lost.
-        </p>
-      ) : null}
-
-      {message.html && showOriginal ? (
-        <OriginalMessage html={message.html} attachments={message.attachments} />
-      ) : (
-        <div className="mt-3 whitespace-pre-line text-sm leading-relaxed text-ink-soft">
-          {message.text || '(no text content)'}
-        </div>
-      )}
-
-      {message.html ? (
-        <button
-          type="button"
-          onClick={() => setShowOriginal((v) => !v)}
-          className="mt-2 text-xs font-semibold text-crimson-700 hover:underline"
-        >
-          {showOriginal ? 'Show plain text' : 'Show original formatting'}
-        </button>
-      ) : null}
-
-      {message.attachments.filter((a) => !a.isInline).length ? (
-        <div className="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">
-          {message.attachments
-            .filter((a) => !a.isInline)
-            .map((a) =>
-              a.storageKey || a.url ? (
-                <a
-                  key={a.id}
-                  href={a.storageKey ? `/api/attachments/${a.id}` : (a.url as string)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1.5 text-xs text-ink-soft hover:border-crimson-300 hover:text-crimson-700"
-                >
-                  <Icon name="paperclip" size={12} /> {a.fileName}
-                  {a.sizeBytes ? <span className="text-ink-muted">{formatBytes(a.sizeBytes)}</span> : null}
-                </a>
-              ) : (
-                <span
-                  key={a.id}
-                  title="File storage was not set up when this arrived."
-                  className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-line px-3 py-1.5 text-xs text-ink-muted"
-                >
-                  <Icon name="paperclip" size={12} /> {a.fileName} (not stored)
-                </span>
-              ),
+            {open ? null : (
+              <span className="hidden min-w-0 flex-1 truncate text-xs text-ink-muted sm:block">
+                {text || (files.length ? files.map((a) => a.fileName).join(', ') : 'No message text')}
+              </span>
             )}
+          </span>
+          {open ? (
+            <span className="block truncate text-xs text-ink-muted">
+              {message.fromName ? `${message.fromEmail} ` : ''}to {message.toEmails.join(', ')}
+              {message.ccEmails.length ? `, cc ${message.ccEmails.join(', ')}` : ''}
+              {outbound && message.bccEmails?.length ? `, bcc ${message.bccEmails.join(', ')}` : ''}
+            </span>
+          ) : null}
+        </span>
+        {!open && files.length ? <Icon name="paperclip" size={13} className="shrink-0 text-ink-muted" /> : null}
+        <time
+          className="shrink-0 text-xs text-ink-muted"
+          dateTime={message.createdAt}
+          title={new Date(message.createdAt).toLocaleString()}
+        >
+          {open
+            ? new Date(message.createdAt).toLocaleString([], {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              })
+            : formatWhen(message.createdAt)}
+        </time>
+      </button>
+
+      {open ? (
+        <div className="px-3 pb-4 sm:pl-16 sm:pr-4">
+          {message.deliveryError ? (
+            <p className="mb-3 rounded-lg bg-crimson-100 px-3 py-2 text-xs text-crimson-900">
+              Not delivered: {message.deliveryError}. The text is kept here so nothing is lost.
+            </p>
+          ) : null}
+
+          {html && showOriginal ? (
+            <OriginalMessage html={html} attachments={message.attachments} />
+          ) : text ? (
+            <div className="whitespace-pre-line text-sm leading-relaxed text-ink [overflow-wrap:anywhere]">
+              {text}
+            </div>
+          ) : (
+            <p className="text-sm italic text-ink-muted">
+              {files.length ? 'No message text, only the files below.' : 'No message text.'}
+            </p>
+          )}
+
+          {files.length ? (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {files.map((a) => {
+                const inner = (
+                  <>
+                    <span className="flex h-9 w-10 shrink-0 items-center justify-center rounded-md bg-crimson-50 text-[10px] font-bold text-crimson-700">
+                      {fileKind(a.fileName)}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-xs font-medium text-ink" dir="auto">
+                        {a.fileName}
+                      </span>
+                      <span className="block text-[11px] text-ink-muted">
+                        {a.storageKey || a.url ? (a.sizeBytes ? formatBytes(a.sizeBytes) : 'Open') : 'Not stored'}
+                      </span>
+                    </span>
+                  </>
+                );
+                const box = 'flex w-full max-w-[15rem] items-center gap-2.5 rounded-lg border border-line p-1.5 pr-3';
+                return a.storageKey || a.url ? (
+                  <a
+                    key={a.id}
+                    href={a.storageKey ? `/api/attachments/${a.id}` : (a.url as string)}
+                    target="_blank"
+                    rel="noreferrer"
+                    title={`Open ${a.fileName}`}
+                    className={`${box} hover:border-crimson-300 hover:bg-paper-soft`}
+                  >
+                    {inner}
+                  </a>
+                ) : (
+                  <span
+                    key={a.id}
+                    title="File storage was not set up when this arrived."
+                    className={`${box} border-dashed opacity-70`}
+                  >
+                    {inner}
+                  </span>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {html && text ? (
+            <button
+              type="button"
+              onClick={() => setShowOriginal((v) => !v)}
+              className="mt-3 text-xs text-ink-muted hover:text-crimson-700 hover:underline"
+            >
+              {showOriginal ? 'Show plain text' : 'Show original formatting'}
+            </button>
+          ) : null}
         </div>
       ) : null}
     </article>
@@ -1059,7 +1197,7 @@ function MessageCard({ message }: { message: ThreadDetail['messages'][number] })
  */
 function OriginalMessage({ html, attachments }: { html: string; attachments: MailAttachmentView[] }) {
   const frame = useRef<HTMLIFrameElement>(null);
-  const [height, setHeight] = useState(160);
+  const [height, setHeight] = useState(24);
 
   // Logos and pictures sent inside the mail point at its attachments by
   // content id; swap in where those attachments are kept.
@@ -1068,13 +1206,17 @@ function OriginalMessage({ html, attachments }: { html: string; attachments: Mai
       .filter((a) => a.contentId && (a.storageKey || a.url))
       .map((a) => [a.contentId!.toLowerCase(), a.storageKey ? `/api/attachments/${a.id}` : (a.url as string)]),
   );
-  const body = byCid.size
+  const pictured = byCid.size
     ? html.replace(/cid:([^"'\s)>]+)/gi, (whole, id: string) => byCid.get(id.toLowerCase()) ?? whole)
     : html;
+  // "As tall as the screen" means as tall as this frame, which is sized from its
+  // content: left alone, the two would chase each other and grow without end.
+  const body = pictured.replace(/(height\s*:\s*)[\d.]+[sdl]?vh/gi, '$1auto');
 
   const doc =
     '<!doctype html><html><head><meta charset="utf-8"><base target="_blank">' +
-    '<style>html,body{margin:0;padding:0}body{font-family:Arial,Helvetica,sans-serif;font-size:14px;' +
+    '<style>html,body{margin:0!important;padding:0;height:auto!important;min-height:0!important}' +
+    'body{display:flow-root;font-family:Arial,Helvetica,sans-serif;font-size:14px;' +
     'line-height:1.5;color:#1f2937;overflow-wrap:anywhere}img{max-width:100%;height:auto}' +
     'table{max-width:100%}pre{white-space:pre-wrap}</style></head><body>' +
     body +
@@ -1082,8 +1224,12 @@ function OriginalMessage({ html, attachments }: { html: string; attachments: Mai
 
   function measure() {
     const d = frame.current?.contentDocument;
-    if (!d?.documentElement) return;
-    setHeight(Math.max(60, d.documentElement.scrollHeight));
+    if (!d?.body) return;
+    // The body, not the document: a document is never shorter than its frame, so
+    // measuring it left a tall white gap under short mail. The spare pixels leave
+    // room for a sideways scroll bar on mail wider than the screen.
+    const sideways = d.documentElement.scrollWidth > d.documentElement.clientWidth;
+    setHeight(Math.max(20, d.body.scrollHeight, Math.ceil(d.body.getBoundingClientRect().height)) + (sideways ? 18 : 0));
   }
 
   function onLoad() {
@@ -1102,7 +1248,7 @@ function OriginalMessage({ html, attachments }: { html: string; attachments: Mai
       srcDoc={doc}
       onLoad={onLoad}
       style={{ height }}
-      className="mt-3 w-full rounded-lg border-0 bg-white"
+      className="block w-full border-0 bg-white"
     />
   );
 }
