@@ -33,7 +33,7 @@ C='docker compose -p sak-mail -f deploy/vm/compose.yml --env-file .env.vm'
 ts="$(date -u +%Y%m%d-%H%M%S)"
 
 echo "== 1. Dumping Railway"
-railway ssh -p poetic-spontaneity -e production -s Postgres -- 'pg_dump -U postgres -d railway --no-owner --no-acl | gzip -9 | base64 -w 0; echo; echo DUMP_END' \
+railway ssh -p d06ba383-b762-4b3c-a3c0-bd57ab3955f8 -e production -s Postgres -- 'pg_dump -U postgres -d railway --no-owner --no-acl | gzip -9 | base64 -w 0; echo; echo DUMP_END' \
   < /dev/null 2>"$work/railway.err" > "$work/dump.b64" ||
   { echo "Could not reach Railway; server unchanged:" >&2; tail -3 "$work/railway.err" >&2; exit 1; }
 grep -q DUMP_END "$work/dump.b64" || { echo "Railway dump incomplete; server unchanged." >&2; exit 1; }
