@@ -9,6 +9,7 @@ export function SignInForm() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -65,15 +66,29 @@ export function SignInForm() {
           <label htmlFor="password" className="mt-4 mb-1.5 block text-xs font-semibold text-ink-soft">
             Password
           </label>
-          <input
-            id="password"
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-crimson-500 focus:outline-none"
-          />
+          <div className="relative">
+            <input
+              id="password"
+              type={shown ? 'text' : 'password'}
+              autoComplete="current-password"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full rounded-xl border border-line bg-paper py-2.5 pl-3.5 pr-11 text-sm text-ink focus:border-crimson-500 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setShown((s) => !s)}
+              aria-label={shown ? 'Hide password' : 'Show password'}
+              title={shown ? 'Hide password' : 'Show password'}
+              className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-xl text-ink-muted hover:text-crimson-600"
+            >
+              <Icon name={shown ? 'eye-off' : 'eye'} size={18} />
+            </button>
+          </div>
 
           {error ? (
             <p className="mt-4 rounded-lg bg-crimson-50 px-3 py-2 text-sm text-crimson-800">{error}</p>

@@ -9,7 +9,7 @@ export type IconName =
   | 'search' | 'close' | 'menu' | 'plus' | 'edit' | 'reply'
   | 'paperclip' | 'link' | 'refresh' | 'settings' | 'users'
   | 'logout' | 'chevron-down' | 'chevron-left' | 'chevron-right' | 'check' | 'mail' | 'at'
-  | 'expand' | 'collapse';
+  | 'expand' | 'collapse' | 'eye' | 'eye-off';
 
 const paths: Record<IconName, React.ReactNode> = {
   inbox: <path d="M3 13h5l1.5 3h5L16 13h5M3 13l2.6-7.4A2 2 0 0 1 7.5 4h9a2 2 0 0 1 1.9 1.6L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
@@ -35,6 +35,8 @@ const paths: Record<IconName, React.ReactNode> = {
   'chevron-right': <path d="m9 6 6 6-6 6" />,
   expand: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
   collapse: <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />,
+  eye: <><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></>,
+  'eye-off': <path d="M9.9 5.2A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.4 6.5A17 17 0 0 0 2 12s4 7 10 7a9.7 9.7 0 0 0 5.6-1.7M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18" />,
   check: <path d="m4 12 5 5L20 6" />,
   mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></>,
   at: <><circle cx="12" cy="12" r="3.6" /><path d="M15.6 8.4v4.7a2.6 2.6 0 0 0 5.2 0V12a8.8 8.8 0 1 0-3.5 7" /></>,
