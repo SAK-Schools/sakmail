@@ -6,3 +6,7 @@ build
 .env*.local
 *.tsbuildinfo
 next-env.d.ts
+
+# server deploy state (deploy/vm)
+.deploy/
+.env.vm

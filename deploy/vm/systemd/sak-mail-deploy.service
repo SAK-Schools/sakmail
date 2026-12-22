@@ -1,0 +1,15 @@
+[Unit]
+Description=Auto-deploy SAK Mail from GitHub main
+After=network-online.target docker.service
+Wants=network-online.target
+RequiresMountsFor=/srv/projects
+ConditionPathExists=/srv/projects/sak-mail/.deploy/enabled
+
+[Service]
+Type=oneshot
+User=srapollo
+Group=srapollo
+Environment=BACKUP_DIR=/srv/projects/backups/sak-mail
+ExecStart=/srv/projects/sak-mail/deploy/vm/auto-deploy.sh
+TimeoutStartSec=60min
+Nice=10

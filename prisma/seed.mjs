@@ -9,8 +9,9 @@ import { PrismaClient } from '@prisma/client';
  * account nobody could sign in to. The first administrator is now created at
  * /setup, in a browser, by whoever opens the site first.
  *
- * Safe to run on every boot: every write is an upsert that leaves an existing
- * row alone, so a redeploy never undoes a change made in the app.
+ * Safe to run on every boot: it only creates addresses when the database has none,
+ * so a redeploy never undoes a change made in the app (an address an administrator
+ * deleted is not put back).
  */
 const db = new PrismaClient();
 
@@ -34,6 +35,13 @@ const ADDRESSES = [
 ];
 
 async function main() {
+  // The addresses are a starting set for a NEW installation. On a live database an
+  // address an administrator removed must stay removed, so nothing is re-created.
+  if ((await db.mailbox.count()) > 0) {
+    const admins = await db.user.count({ where: { role: 'ADMIN', isActive: true } });
+    console.log(`existing database: addresses left as they are; administrators: ${admins}`);
+    return;
+  }
   let created = 0;
   for (const [local, displayName] of ADDRESSES) {
     const address = `${local}@${DOMAIN}`;

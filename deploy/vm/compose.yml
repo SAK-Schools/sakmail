@@ -1,0 +1,60 @@
+# SAK Mail on the Sir Apollo VM (srapollovm), Docker project "sak-mail".
+#
+# Run from the repo root on the server (deploy.sh does this for you):
+#   docker compose -p sak-mail -f deploy/vm/compose.yml --env-file .env.vm <command>
+#
+# The app is published on 127.0.0.1:4300 only, for the Cloudflare tunnel
+# (email.sirapollokaggwaschools.co.ug). Secrets: /srv/projects/sak-mail/.env.vm, never committed.
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: '10m', max-file: '3' }
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sak
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.vm}
+      POSTGRES_DB: sakmail
+    volumes:
+      - pgdata:/var/lib/postgresql   # postgres 18+ layout (data in 18/docker)
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U sak -d sakmail']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 384m
+    logging: *logging
+
+  app:
+    image: sak-mail-app:latest
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    env_file: ../../.env.vm
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+      HOSTNAME: 0.0.0.0
+      DATABASE_URL: postgresql://sak:${POSTGRES_PASSWORD}@db:5432/sakmail?schema=public
+      # Longer than cloudflared keeps idle connections (90 s), or the tunnel reuses
+      # connections Node has just closed and visitors see a Cloudflare 502.
+      KEEP_ALIVE_TIMEOUT: '120000'
+    ports:
+      - '127.0.0.1:4300:3000'
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO /dev/null http://127.0.0.1:3000/api/health || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    mem_limit: 640m
+    logging: *logging
+
+volumes:
+  pgdata:

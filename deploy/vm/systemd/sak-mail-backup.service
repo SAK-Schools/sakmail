@@ -1,0 +1,13 @@
+[Unit]
+Description=Daily SAK Mail database backup
+After=docker.service
+RequiresMountsFor=/srv/projects
+ConditionPathExists=/srv/projects/sak-mail/.deploy/enabled
+
+[Service]
+Type=oneshot
+User=srapollo
+Group=srapollo
+Environment=BACKUP_DIR=/srv/projects/backups/sak-mail
+ExecStart=/srv/projects/sak-mail/deploy/vm/backup.sh daily
+Nice=10

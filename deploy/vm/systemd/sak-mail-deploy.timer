@@ -1,0 +1,10 @@
+[Unit]
+Description=Check GitHub for new SAK Mail commits every 2 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=2min
+Unit=sak-mail-deploy.service
+
+[Install]
+WantedBy=timers.target
