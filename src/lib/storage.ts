@@ -79,8 +79,16 @@ async function cloudinaryUpload(
 
   const timestamp = Math.floor(Date.now() / 1000);
   const folder = `sakmail/${prefix}`;
-  // Random, so the address cannot be guessed from the file name.
-  const publicId = `${randomBytes(12).toString('hex')}`;
+  // Anything that is not a plain picture goes up as raw. Uploaded as auto, a PDF
+  // becomes an image resource, and Cloudinary refuses to deliver PDF and ZIP
+  // image resources on accounts that have not ticked "Allow delivery of PDF and
+  // ZIP files", which is the default.
+  const isPicture = /^image\//.test(mimeType) && mimeType !== 'image/svg+xml';
+  const resourceType = isPicture ? 'image' : 'raw';
+  // Random, so the address cannot be guessed from the file name. A raw file
+  // keeps its extension in the id, since raw ids carry no separate format.
+  const ext = isPicture ? '' : (fileName.match(/\.[a-zA-Z0-9]{1,10}$/)?.[0] ?? '').toLowerCase();
+  const publicId = `${randomBytes(12).toString('hex')}${ext}`;
   const toSign = `folder=${folder}&public_id=${publicId}&timestamp=${timestamp}`;
   const signature = createHash('sha1').update(toSign + secret).digest('hex');
 
@@ -93,17 +101,73 @@ async function cloudinaryUpload(
   form.append('signature', signature);
 
   try {
-    // resource_type auto handles documents and images alike.
-    const res = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/auto/upload`, {
+    const res = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/${resourceType}/upload`, {
       method: 'POST',
       body: form,
       signal: AbortSignal.timeout(60_000),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.error(`cloudinary upload failed: ${res.status} ${await res.text().catch(() => '')}`);
+      return null;
+    }
     const data = (await res.json()) as { secure_url?: string; url?: string };
     const url = data.secure_url ?? data.url;
     return url ?? null;
   } catch {
+    return null;
+  }
+}
+
+/**
+ * Reads a stored file through Cloudinary's signed download API rather than its
+ * public delivery address. This is the way in for PDFs stored before uploads
+ * switched to raw: delivery refuses them, the authenticated API does not.
+ */
+async function cloudinaryDownload(
+  url: string,
+): Promise<{ body: Uint8Array; contentType?: string } | null> {
+  const key = process.env.CLOUDINARY_API_KEY;
+  const secret = process.env.CLOUDINARY_API_SECRET;
+  // https://res.cloudinary.com/<cloud>/<resource_type>/upload/v<version>/<public_id>
+  const m = url.match(/^https?:\/\/res\.cloudinary\.com\/([^/]+)\/(image|video|raw)\/upload\/(?:v\d+\/)?(.+)$/);
+  if (!key || !secret || !m) return null;
+  const [, cloud, resourceType, path] = m;
+
+  const params: Record<string, string> = {
+    public_id: path,
+    timestamp: String(Math.floor(Date.now() / 1000)),
+    type: 'upload',
+  };
+  if (resourceType !== 'raw') {
+    // Image and video ids are stored without the extension, which is the format.
+    const dot = path.lastIndexOf('.');
+    if (dot > path.lastIndexOf('/')) {
+      params.public_id = path.slice(0, dot);
+      params.format = path.slice(dot + 1);
+    }
+  }
+  const toSign = Object.keys(params)
+    .sort()
+    .map((k) => `${k}=${params[k]}`)
+    .join('&');
+  const signature = createHash('sha1').update(toSign + secret).digest('hex');
+  const query = new URLSearchParams({ ...params, api_key: key, signature });
+
+  try {
+    const res = await fetch(
+      `https://api.cloudinary.com/v1_1/${cloud}/${resourceType}/download?${query}`,
+      { signal: AbortSignal.timeout(30_000) },
+    );
+    if (!res.ok) {
+      console.error(`cloudinary download failed: ${res.status} for ${params.public_id}`);
+      return null;
+    }
+    return {
+      body: new Uint8Array(await res.arrayBuffer()),
+      contentType: res.headers.get('content-type') ?? undefined,
+    };
+  } catch (err) {
+    console.error('cloudinary download failed:', err);
     return null;
   }
 }
@@ -166,16 +230,20 @@ export async function getFile(
   // A Cloudinary URL is a capability: it is held server side, handed to nobody,
   // and every read is checked here first.
   if (reference.startsWith('cld:')) {
+    const url = reference.slice(4);
     try {
-      const res = await fetch(reference.slice(4), { signal: AbortSignal.timeout(30_000) });
-      if (!res.ok) return null;
-      return {
-        body: new Uint8Array(await res.arrayBuffer()),
-        contentType: res.headers.get('content-type') ?? undefined,
-      };
-    } catch {
-      return null;
+      const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+      if (res.ok) {
+        return {
+          body: new Uint8Array(await res.arrayBuffer()),
+          contentType: res.headers.get('content-type') ?? undefined,
+        };
+      }
+      console.error(`cloudinary delivery refused: ${res.status} ${res.headers.get('x-cld-error') ?? ''}`);
+    } catch (err) {
+      console.error('cloudinary delivery failed:', err);
     }
+    return cloudinaryDownload(url);
   }
 
   // Bare keys predate the prefix and are always R2.

@@ -45,7 +45,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
   return new Response(Buffer.from(file.body), {
     headers: {
-      'content-type': file.contentType || row.mimeType || 'application/octet-stream',
+      'content-type': row.mimeType || file.contentType || 'application/octet-stream',
       // attachment, not inline: a browser rendering someone else's HTML or SVG
       // from our own origin is a cross-site scripting hole.
       'content-disposition': `attachment; filename="${row.fileName.replace(/"/g, '')}"`,
